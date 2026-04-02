@@ -26,7 +26,9 @@ import {
   handleClearEvent,
   handleBebaskan,
   handleResetCooldown,
+  handleBagiCash,
 } from "./commands/owner.js";
+import { handleStore, handleBuy } from "./commands/store.js";
 
 // =============================================
 // OFFLINE GUARD
@@ -293,6 +295,14 @@ export function createBot(): TelegramBot | null {
     handleTransfer(bot, msg, args).catch((e) => logger.error({ e }, "Error in /transfer"));
   });
 
+  // === STORE ===
+  bot.onText(/\/toko/, (msg) => { if (isMessageStale(msg)) return; handleStore(bot, msg).catch((e) => logger.error({ e }, "Error in /toko")); });
+  bot.onText(/\/beli(?:\s+(.+))?/, (msg, match) => {
+    if (isMessageStale(msg)) return;
+    const args = match?.[1]?.trim().split(/\s+/) ?? [];
+    handleBuy(bot, msg, args).catch((e) => logger.error({ e }, "Error in /beli"));
+  });
+
   // === LEADERBOARD ===
   bot.onText(/\/top$/, (msg) => { if (isMessageStale(msg)) return; handleLeaderboard(bot, msg).catch((e) => logger.error({ e }, "Error in /top")); });
   bot.onText(/\/toplevel/, (msg) => { if (isMessageStale(msg)) return; handleLeaderboardLevel(bot, msg).catch((e) => logger.error({ e }, "Error in /toplevel")); });
@@ -357,6 +367,11 @@ export function createBot(): TelegramBot | null {
     if (isMessageStale(msg)) return;
     const args = match?.[1]?.trim().split(/\s+/) ?? [];
     handleResetCooldown(bot, msg, args).catch((e) => logger.error({ e }, "Error in /resetcd"));
+  });
+  bot.onText(/\/bagicash(?:\s+(.+))?/, (msg, match) => {
+    if (isMessageStale(msg)) return;
+    const args = match?.[1]?.trim().split(/\s+/) ?? [];
+    handleBagiCash(bot, msg, args).catch((e) => logger.error({ e }, "Error in /bagicash"));
   });
 
   // === POST-INIT ===

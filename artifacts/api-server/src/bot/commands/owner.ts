@@ -1,5 +1,9 @@
 import TelegramBot from "node-telegram-bot-api";
-import { getAllChats, markChatInactive, freeFromJail, resetAllCooldowns, flushAllBankToCash, refundCashToBank, getAllPlayers } from "../db.js";
+import {
+  getAllChats, markChatInactive, freeFromJail, resetAllCooldowns,
+  flushAllBankToCash, refundCashToBank, getAllPlayers,
+  giveCashToPlayer, giveCashToAllPlayers, getRichestPlayer,
+} from "../db.js";
 import { setManualEvent, clearManualEvent, getManualEventId, getManualEventEndsAt } from "../state.js";
 import { EVENTS, getCurrentEvent, getEventById } from "../events.js";
 import { logger } from "../../lib/logger.js";
@@ -148,6 +152,7 @@ export async function handleOwnerStats(bot: TelegramBot, msg: TelegramBot.Messag
 
   const chats = await getAllChats();
   const players = await getAllPlayers();
+  const richest = await getRichestPlayer();
   const privateChats = chats.filter(c => c.chatType === "private").length;
   const groupChats = chats.filter(c => c.chatType === "group" || c.chatType === "supergroup").length;
   const channels = chats.filter(c => c.chatType === "channel").length;
@@ -156,15 +161,17 @@ export async function handleOwnerStats(bot: TelegramBot, msg: TelegramBot.Messag
   const manualId = getManualEventId();
   const manualEndsAt = getManualEventEndsAt();
 
+  const totalWealth = players.reduce((sum, p) => sum + p.cash + p.bankBalance, 0);
+
   const text = `
 👑 *PANEL OWNER*
 
-📊 *Statistik Chat Terdaftar:*
-👤 Private (user): *${privateChats}*
-👥 Grup: *${groupChats}*
-📢 Channel: *${channels}*
-📱 Total aktif: *${chats.length}*
+📊 *Statistik:*
+👤 Private: *${privateChats}* | 👥 Grup: *${groupChats}* | 📢 Channel: *${channels}*
+📱 Total chat aktif: *${chats.length}*
 🎮 Total pemain: *${players.length}*
+💰 Total kekayaan: *${totalWealth.toLocaleString()} Emas*
+${richest ? `🏆 Terkaya: *${richest.characterName}* (${(richest.cash + richest.bankBalance).toLocaleString()} Emas)` : ""}
 
 🎉 *Event Aktif:* ${currentEvent.emoji} *${currentEvent.name}*
 ${manualId ? `⚙️ Mode: *Manual* (set owner)` : `⚙️ Mode: *Otomatis*`}
@@ -172,13 +179,15 @@ ${manualEndsAt ? `⏰ Berakhir: *${manualEndsAt.toLocaleString("id-ID")}*` : ""}
 
 ⚡ *Command Owner:*
 \`/broadcast [pesan]\` — Kirim ke semua chat
-\`/forward\` — Reply pesan → forward ke semua
-\`/ownerstats\` — Statistik ini
-\`/setevent [id]\` — Set event manual
+\`/forward\` — Forward pesan ke semua chat
+\`/ownerstats\` — Panel ini
+\`/setevent [id] [menit?]\` — Set event manual
 \`/clearevent\` — Hapus event manual
 \`/listevents\` — Daftar semua event
-\`/bebaskan [nama]\` — Bebaskan pemain dari penjara
-\`/resetcd [nama]\` — Reset semua cooldown pemain
+\`/bebaskan [nama]\` — Bebaskan dari penjara
+\`/resetcd [nama]\` — Reset semua cooldown
+\`/bagicash [jumlah]\` — Bagi cash ke SEMUA pemain
+\`/bagicash [nama] [jumlah]\` — Bagi cash ke satu pemain
   `.trim();
 
   await bot.sendMessage(chatId, text, { parse_mode: "Markdown" });
@@ -207,13 +216,17 @@ export async function handleListEvents(bot: TelegramBot, msg: TelegramBot.Messag
 
   for (const ev of EVENTS) {
     const isActive = currentEvent.id === ev.id;
+    const tags: string[] = [];
+    if (ev.bankCorruption) tags.push("🏛️ Bank beku");
+    if (ev.bountyHunter) tags.push("🎯 Bounty");
+    if (!ev.bankCorruption && !ev.bountyHunter) tags.push("🔄 Auto-rotasi");
+
     text += `${isActive ? "▶️" : "•"} \`${ev.id}\` — ${ev.emoji} *${ev.name}*\n`;
     text += `  _${ev.description}_\n`;
-    if (ev.bankCorruption) text += `  ⚠️ Bank dibekukan!\n`;
-    text += "\n";
+    text += `  [${tags.join(", ")}]\n\n`;
   }
 
-  text += `Gunakan: \`/setevent [id]\` untuk set event\nContoh: \`/setevent bank_corruption\``;
+  text += `Gunakan: \`/setevent [id] [menit?]\` untuk set event`;
 
   await bot.sendMessage(chatId, text, { parse_mode: "Markdown" });
 }
@@ -242,7 +255,7 @@ export async function handleSetEvent(
   if (!eventId) {
     await bot.sendMessage(
       chatId,
-      `❌ Masukkan ID event!\n\nContoh: \`/setevent bank_corruption\`\n\nGunakan \`/listevents\` untuk daftar semua event.`,
+      `❌ Masukkan ID event!\n\nContoh: \`/setevent bounty_hunter\`\n\nGunakan \`/listevents\` untuk daftar semua event.`,
       { parse_mode: "Markdown" }
     );
     return;
@@ -257,7 +270,6 @@ export async function handleSetEvent(
   const previousEvent = getCurrentEvent();
   const wasBankCorruption = previousEvent.bankCorruption;
 
-  // Parse optional duration (in minutes)
   const durationMinutes = args[1] ? parseInt(args[1]) : null;
   const durationSeconds = durationMinutes && !isNaN(durationMinutes) && durationMinutes > 0
     ? durationMinutes * 60
@@ -266,7 +278,6 @@ export async function handleSetEvent(
   setManualEvent(eventId, durationSeconds);
   logger.warn({ eventId, durationSeconds, prevEvent: previousEvent.id }, "[OWNER] Event set manually");
 
-  // Handle bank corruption transition
   if (event.bankCorruption && !wasBankCorruption) {
     await bot.sendMessage(chatId, `⏳ Memulai event *${event.name}*...\nMengosongkan semua dana bank ke cash...`, { parse_mode: "Markdown" });
     await onBankCorruptionStart();
@@ -275,19 +286,28 @@ export async function handleSetEvent(
     await onBankCorruptionEnd();
   }
 
+  // If bounty hunter event, announce who the bounty target is
+  let bountyInfo = "";
+  if (event.bountyHunter) {
+    const richest = await getRichestPlayer();
+    if (richest) {
+      bountyInfo = `\n\n🎯 *Target Bounty:* ${richest.characterName}\n💰 Total aset: ${(richest.cash + richest.bankBalance).toLocaleString()} Emas`;
+    }
+  }
+
   const durationText = durationSeconds
     ? `\n⏰ Berlaku selama: *${durationMinutes} menit*`
     : `\n⏰ Berlaku: *sampai diganti/dibersihkan*`;
 
   await bot.sendMessage(
     chatId,
-    `✅ *Event berhasil diubah!*\n\n${event.emoji} *${event.name}*\n_${event.description}_${durationText}\n${event.bankCorruption ? "\n⚠️ *Bank telah dibekukan & dana dikembalikan ke cash!*" : ""}`,
+    `✅ *Event berhasil diubah!*\n\n${event.emoji} *${event.name}*\n_${event.description}_${durationText}${bountyInfo}${event.bankCorruption ? "\n\n⚠️ *Bank telah dibekukan & dana dikembalikan ke cash!*" : ""}`,
     { parse_mode: "Markdown" }
   );
 }
 
 // =====================================
-// CLEAR EVENT (remove manual override)
+// CLEAR EVENT
 // =====================================
 
 export async function handleClearEvent(
@@ -348,8 +368,6 @@ export async function handleBebaskan(bot: TelegramBot, msg: TelegramBot.Message,
     return;
   }
 
-  logger.info({ characterName: player.characterName, telegramId: player.telegramId }, "[OWNER] Player freed from jail");
-
   await bot.sendMessage(
     chatId,
     `✅ *${player.characterName}* berhasil dibebaskan dari penjara!`,
@@ -391,11 +409,9 @@ export async function handleResetCooldown(bot: TelegramBot, msg: TelegramBot.Mes
     return;
   }
 
-  logger.info({ characterName: player.characterName, telegramId: player.telegramId }, "[OWNER] All cooldowns reset for player");
-
   await bot.sendMessage(
     chatId,
-    `✅ Semua cooldown *${player.characterName}* telah direset!\n\n⏰ Kerja, rampok, duel, heist, skill, dan daily login siap digunakan.`,
+    `✅ Semua cooldown *${player.characterName}* telah direset!\n\n⏰ Kerja, rampok, duel, heist, skill, dan daily siap digunakan.`,
     { parse_mode: "Markdown" }
   );
 
@@ -406,6 +422,109 @@ export async function handleResetCooldown(bot: TelegramBot, msg: TelegramBot.Mes
       { parse_mode: "Markdown" }
     );
   } catch {}
+}
+
+// =====================================
+// BAGI CASH (give cash to player(s))
+// =====================================
+
+export async function handleBagiCash(bot: TelegramBot, msg: TelegramBot.Message, args: string[]) {
+  const chatId = msg.chat.id;
+  const telegramId = msg.from?.id;
+  if (!telegramId) return;
+
+  if (!isOwner(telegramId)) {
+    await bot.sendMessage(chatId, "❌ Perintah ini hanya untuk owner bot.");
+    return;
+  }
+
+  if (args.length === 0) {
+    await bot.sendMessage(
+      chatId,
+      `❌ Format salah!\n\n*Untuk semua pemain:*\n\`/bagicash [jumlah]\`\n\n*Untuk pemain tertentu:*\n\`/bagicash NamaKarakter [jumlah]\``,
+      { parse_mode: "Markdown" }
+    );
+    return;
+  }
+
+  // Detect mode: if args[0] is a pure number → all players
+  const firstArgNum = parseInt(args[0]!);
+  const isAllMode = !isNaN(firstArgNum) && firstArgNum > 0;
+
+  if (isAllMode) {
+    // /bagicash 1000 → all players get 1000
+    const amount = firstArgNum;
+    const statusMsg = await bot.sendMessage(chatId, `💸 Membagikan *${amount.toLocaleString()} Emas* ke semua pemain...`, { parse_mode: "Markdown" });
+    const { count, totalGiven } = await giveCashToAllPlayers(amount);
+
+    if (count === 0) {
+      await bot.editMessageText("⚠️ Belum ada pemain yang terdaftar!", { chat_id: chatId, message_id: statusMsg.message_id });
+      return;
+    }
+
+    logger.warn({ amount, count, totalGiven }, "[OWNER] bagicash to all players");
+
+    // Broadcast to all chats
+    const chats = await getAllChats();
+    const announcement = `
+🎁 *OWNER MEMBAGI-BAGIKAN EMAS!*
+
+💰 Setiap pemain mendapat: *+${amount.toLocaleString()} Emas*
+🎮 Total pemain: *${count}*
+
+_Cek cash kamu dengan /profil_ 💼
+    `.trim();
+
+    for (const chat of chats) {
+      try { await bot.sendMessage(chat.chatId, announcement, { parse_mode: "Markdown" }); await delay(150); } catch {}
+    }
+
+    await bot.editMessageText(
+      `✅ *Bagi Cash Selesai!*\n\n💰 Per pemain: *${amount.toLocaleString()} Emas*\n🎮 Jumlah pemain: *${count}*\n💎 Total dibagikan: *${totalGiven.toLocaleString()} Emas*`,
+      { chat_id: chatId, message_id: statusMsg.message_id, parse_mode: "Markdown" }
+    );
+
+  } else {
+    // /bagicash NamaKarakter 1000 → specific player
+    if (args.length < 2) {
+      await bot.sendMessage(
+        chatId,
+        `❌ Format salah untuk pemain tertentu!\n\nContoh: \`/bagicash NamaKarakter 1000\``,
+        { parse_mode: "Markdown" }
+      );
+      return;
+    }
+
+    const characterName = args.slice(0, -1).join(" ").trim();
+    const amount = parseInt(args[args.length - 1]!);
+
+    if (isNaN(amount) || amount <= 0) {
+      await bot.sendMessage(chatId, `❌ Jumlah tidak valid!`);
+      return;
+    }
+
+    const player = await giveCashToPlayer(characterName, amount);
+    if (!player) {
+      await bot.sendMessage(chatId, `❌ Karakter *${characterName}* tidak ditemukan!`, { parse_mode: "Markdown" });
+      return;
+    }
+
+    logger.warn({ characterName: player.characterName, telegramId: player.telegramId, amount }, "[OWNER] bagicash to specific player");
+
+    await bot.sendMessage(
+      chatId,
+      `✅ *Cash berhasil diberikan!*\n\n🎮 Pemain: *${player.characterName}*\n💰 Jumlah: *+${amount.toLocaleString()} Emas*\n💼 Cash sekarang: *${player.cash.toLocaleString()} Emas*`,
+      { parse_mode: "Markdown" }
+    );
+
+    try {
+      await bot.sendMessage(
+        player.telegramId,
+        `🎁 *KAMU MENDAPAT HADIAH!*\n\nOwner bot memberimu *+${amount.toLocaleString()} Emas*!\n\n💼 Cash kamu sekarang: *${player.cash.toLocaleString()} Emas*\n\nSelamat menikmati! 🎮`,
+        { parse_mode: "Markdown" }
+      );
+    } catch {}
+  }
 }
 
 function delay(ms: number): Promise<void> {

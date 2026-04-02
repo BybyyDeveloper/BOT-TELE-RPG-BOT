@@ -1,5 +1,5 @@
 import { db, playersTable, transactionsTable, chatsTable } from "@workspace/db";
-import { eq, and, gt } from "drizzle-orm";
+import { eq, and, gt, desc, sql } from "drizzle-orm";
 import type { Player, InsertPlayer, Chat } from "@workspace/db";
 import { CLASSES, calcLevel, EXP_PER_LEVEL } from "./constants.js";
 import { logger } from "../lib/logger.js";
@@ -48,6 +48,15 @@ export async function updatePlayer(telegramId: number, data: Partial<Player>): P
 
 export async function getAllPlayers(): Promise<Player[]> {
   return db.select().from(playersTable);
+}
+
+// Returns the single richest player (by cash + bankBalance)
+export async function getRichestPlayer(): Promise<Player | null> {
+  const players = await db.select().from(playersTable);
+  if (players.length === 0) return null;
+  return players.reduce((best, p) =>
+    (p.cash + p.bankBalance) > (best.cash + best.bankBalance) ? p : best
+  );
 }
 
 export async function addTransaction(
@@ -170,6 +179,37 @@ export async function resetAllCooldowns(characterName: string): Promise<Player |
   });
   logger.info({ characterName, telegramId: player.telegramId }, "[OWNER] Reset all cooldowns for player");
   return updated;
+}
+
+// === OWNER: GIVE CASH TO SPECIFIC PLAYER ===
+
+export async function giveCashToPlayer(characterName: string, amount: number): Promise<Player | null> {
+  const player = await getPlayerByName(characterName);
+  if (!player) return null;
+  const updated = await updatePlayer(player.telegramId, {
+    cash: player.cash + amount,
+  });
+  await addTransaction(player.id, "owner_give_cash", amount, `Owner memberi ${amount.toLocaleString()} Emas`);
+  logger.info({ characterName, telegramId: player.telegramId, amount }, "[OWNER] Gave cash to player");
+  return updated;
+}
+
+// === OWNER: GIVE CASH TO ALL PLAYERS ===
+
+export async function giveCashToAllPlayers(amount: number): Promise<{ count: number; totalGiven: number }> {
+  const players = await getAllPlayers();
+  let count = 0;
+  let totalGiven = 0;
+
+  for (const player of players) {
+    await updatePlayer(player.telegramId, { cash: player.cash + amount });
+    await addTransaction(player.id, "owner_give_cash_all", amount, `Owner bagi cash ke semua: ${amount.toLocaleString()} Emas`);
+    totalGiven += amount;
+    count++;
+  }
+
+  logger.warn({ count, totalGiven, amountEach: amount }, "[OWNER] Gave cash to ALL players");
+  return { count, totalGiven };
 }
 
 // === BANK CORRUPTION EVENT ===

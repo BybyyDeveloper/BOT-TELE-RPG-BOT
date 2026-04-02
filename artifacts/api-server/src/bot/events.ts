@@ -16,6 +16,7 @@ export type DailyEvent = {
   bonusGoldMin: number;
   bonusGoldMax: number;
   bankCorruption: boolean;
+  bountyHunter: boolean;
 };
 
 export const EVENTS: DailyEvent[] = [
@@ -27,7 +28,7 @@ export const EVENTS: DailyEvent[] = [
     workMultiplier: 1.6, robBonusChance: 0, robBonusLoot: 0,
     slotMultiplier: 1, duelRewardMultiplier: 1, heistBonusChance: 0,
     expMultiplier: 1, noJailOnFail: false, bonusGoldMin: 0, bonusGoldMax: 0,
-    bankCorruption: false,
+    bankCorruption: false, bountyHunter: false,
   },
   {
     id: "crime_wave",
@@ -37,7 +38,7 @@ export const EVENTS: DailyEvent[] = [
     workMultiplier: 1, robBonusChance: 0.25, robBonusLoot: 0.2,
     slotMultiplier: 1, duelRewardMultiplier: 1, heistBonusChance: 0.25,
     expMultiplier: 1, noJailOnFail: false, bonusGoldMin: 0, bonusGoldMax: 0,
-    bankCorruption: false,
+    bankCorruption: false, bountyHunter: false,
   },
   {
     id: "casino_night",
@@ -47,7 +48,7 @@ export const EVENTS: DailyEvent[] = [
     workMultiplier: 1, robBonusChance: 0, robBonusLoot: 0,
     slotMultiplier: 2, duelRewardMultiplier: 1, heistBonusChance: 0,
     expMultiplier: 1, noJailOnFail: false, bonusGoldMin: 0, bonusGoldMax: 0,
-    bankCorruption: false,
+    bankCorruption: false, bountyHunter: false,
   },
   {
     id: "tournament",
@@ -57,7 +58,7 @@ export const EVENTS: DailyEvent[] = [
     workMultiplier: 1, robBonusChance: 0, robBonusLoot: 0,
     slotMultiplier: 1, duelRewardMultiplier: 1.75, heistBonusChance: 0,
     expMultiplier: 1.5, noJailOnFail: false, bonusGoldMin: 0, bonusGoldMax: 0,
-    bankCorruption: false,
+    bankCorruption: false, bountyHunter: false,
   },
   {
     id: "gold_rush",
@@ -67,7 +68,7 @@ export const EVENTS: DailyEvent[] = [
     workMultiplier: 1, robBonusChance: 0, robBonusLoot: 0,
     slotMultiplier: 1, duelRewardMultiplier: 1, heistBonusChance: 0,
     expMultiplier: 1, noJailOnFail: false, bonusGoldMin: 500, bonusGoldMax: 1500,
-    bankCorruption: false,
+    bankCorruption: false, bountyHunter: false,
   },
   {
     id: "royal_amnesty",
@@ -77,7 +78,7 @@ export const EVENTS: DailyEvent[] = [
     workMultiplier: 1, robBonusChance: 0, robBonusLoot: 0,
     slotMultiplier: 1, duelRewardMultiplier: 1, heistBonusChance: 0,
     expMultiplier: 1, noJailOnFail: true, bonusGoldMin: 0, bonusGoldMax: 0,
-    bankCorruption: false,
+    bankCorruption: false, bountyHunter: false,
   },
   {
     id: "merchant_blessing",
@@ -87,7 +88,7 @@ export const EVENTS: DailyEvent[] = [
     workMultiplier: 1.2, robBonusChance: 0, robBonusLoot: 0,
     slotMultiplier: 1, duelRewardMultiplier: 1.2, heistBonusChance: 0,
     expMultiplier: 2, noJailOnFail: false, bonusGoldMin: 0, bonusGoldMax: 0,
-    bankCorruption: false,
+    bankCorruption: false, bountyHunter: false,
   },
   {
     id: "midnight_heist",
@@ -97,7 +98,7 @@ export const EVENTS: DailyEvent[] = [
     workMultiplier: 1, robBonusChance: 0.1, robBonusLoot: 0,
     slotMultiplier: 1, duelRewardMultiplier: 1, heistBonusChance: 0.3,
     expMultiplier: 1, noJailOnFail: false, bonusGoldMin: 0, bonusGoldMax: 0,
-    bankCorruption: false,
+    bankCorruption: false, bountyHunter: false,
   },
   {
     id: "bank_corruption",
@@ -107,7 +108,17 @@ export const EVENTS: DailyEvent[] = [
     workMultiplier: 1.3, robBonusChance: 0.1, robBonusLoot: 0.1,
     slotMultiplier: 1, duelRewardMultiplier: 1, heistBonusChance: 0.1,
     expMultiplier: 1, noJailOnFail: false, bonusGoldMin: 0, bonusGoldMax: 0,
-    bankCorruption: true,
+    bankCorruption: true, bountyHunter: false,
+  },
+  {
+    id: "bounty_hunter",
+    name: "Perburuan Hadiah",
+    emoji: "🎯",
+    description: "Pemain TERKAYA dijadikan target bounty! Tidak bisa deposit ke bank dan selalu bisa dirampok siapa saja dengan loot lebih besar!",
+    workMultiplier: 1, robBonusChance: 0.1, robBonusLoot: 0,
+    slotMultiplier: 1, duelRewardMultiplier: 1, heistBonusChance: 0,
+    expMultiplier: 1.2, noJailOnFail: false, bonusGoldMin: 0, bonusGoldMax: 0,
+    bankCorruption: false, bountyHunter: true,
   },
 ];
 
@@ -122,8 +133,8 @@ function getAutoEvent(): DailyEvent {
   );
   const period = Math.floor(now.getHours() / 8);
   const seed = dayOfYear * 3 + period;
-  // Only use non-bank_corruption events for auto rotation
-  const autoEvents = EVENTS.filter(e => !e.bankCorruption);
+  // Only use non-special events for auto rotation
+  const autoEvents = EVENTS.filter(e => !e.bankCorruption && !e.bountyHunter);
   return autoEvents[seed % autoEvents.length]!;
 }
 

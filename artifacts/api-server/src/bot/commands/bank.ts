@@ -1,9 +1,13 @@
 import TelegramBot from "node-telegram-bot-api";
-import { getPlayer, updatePlayer, addTransaction } from "../db.js";
+import { getPlayer, updatePlayer, addTransaction, getRichestPlayer } from "../db.js";
 import { getCurrentEvent } from "../events.js";
 
 function checkBankCorruption(): boolean {
   return getCurrentEvent().bankCorruption === true;
+}
+
+function checkBountyHunter(): boolean {
+  return getCurrentEvent().bountyHunter === true;
 }
 
 export async function handleBank(bot: TelegramBot, msg: TelegramBot.Message) {
@@ -26,6 +30,15 @@ export async function handleBank(bot: TelegramBot, msg: TelegramBot.Message) {
     return;
   }
 
+  // Show bounty warning if player is the richest
+  let bountyWarning = "";
+  if (checkBountyHunter()) {
+    const richest = await getRichestPlayer();
+    if (richest && richest.telegramId === telegramId) {
+      bountyWarning = `\n\n🎯 *KAMU ADALAH TARGET BOUNTY!*\n⚠️ Kamu tidak bisa deposit selama event *Perburuan Hadiah* berlangsung!\nKamu juga selalu bisa dirampok siapa saja!`;
+    }
+  }
+
   const text = `
 🏦 *BANK KERAJAAN*
 
@@ -38,9 +51,9 @@ Selamat datang, *${player.characterName}*!
 Perintah Bank:
 • \`/deposit [jumlah]\` - Simpan uang ke bank
 • \`/tarik [jumlah]\` - Ambil uang dari bank
-• \`/transfer @username [jumlah]\` - Transfer ke pemain lain
+• \`/transfer NamaKarakter [jumlah]\` - Transfer ke pemain lain
 
-💡 *Tips:* Uang di bank AMAN dari perampokan!
+💡 *Tips:* Uang di bank AMAN dari perampokan!${bountyWarning}
   `;
 
   await bot.sendMessage(chatId, text, { parse_mode: "Markdown" });
@@ -62,12 +75,32 @@ export async function handleDeposit(bot: TelegramBot, msg: TelegramBot.Message, 
     return;
   }
 
+  // Bounty Hunter: richest player cannot deposit
+  if (checkBountyHunter()) {
+    const richest = await getRichestPlayer();
+    if (richest && richest.telegramId === telegramId) {
+      await bot.sendMessage(
+        chatId,
+        `🎯 *KAMU ADALAH TARGET BOUNTY!*\n\n⚠️ Selama event *Perburuan Hadiah* berlangsung, kamu sebagai pemain TERKAYA tidak bisa deposit ke bank!\n\n💰 Cash kamu: *${player.cash.toLocaleString()} Emas*\n🏦 Saldo Bank: *${player.bankBalance.toLocaleString()} Emas*\n\n_Semua pemain bisa merampokmu dengan loot lebih besar!_ 🏹`,
+        { parse_mode: "Markdown" }
+      );
+      return;
+    }
+  }
+
   if (!args[0]) {
     await bot.sendMessage(chatId, `❌ Masukkan jumlah!\n\nContoh: \`/deposit 500\``, { parse_mode: "Markdown" });
     return;
   }
 
-  const amount = parseInt(args[0]);
+  const rawAmount = args[0].toLowerCase();
+  let amount: number;
+  if (rawAmount === "all" || rawAmount === "semua") {
+    amount = player.cash;
+  } else {
+    amount = parseInt(rawAmount);
+  }
+
   if (isNaN(amount) || amount <= 0) {
     await bot.sendMessage(chatId, `❌ Jumlah tidak valid!`);
     return;
@@ -113,7 +146,14 @@ export async function handleWithdraw(bot: TelegramBot, msg: TelegramBot.Message,
     return;
   }
 
-  const amount = parseInt(args[0]);
+  const rawAmount = args[0].toLowerCase();
+  let amount: number;
+  if (rawAmount === "all" || rawAmount === "semua") {
+    amount = player.bankBalance;
+  } else {
+    amount = parseInt(rawAmount);
+  }
+
   if (isNaN(amount) || amount <= 0) {
     await bot.sendMessage(chatId, `❌ Jumlah tidak valid!`);
     return;
@@ -173,7 +213,7 @@ export async function handleTransfer(bot: TelegramBot, msg: TelegramBot.Message,
   }
 
   const { db, playersTable } = await import("@workspace/db");
-  const { eq, ilike } = await import("drizzle-orm");
+  const { ilike } = await import("drizzle-orm");
 
   const targetResult = await db
     .select()
