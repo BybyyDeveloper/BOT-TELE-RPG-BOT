@@ -1,3 +1,5 @@
+import { getManualEventId } from "./state.js";
+
 export type DailyEvent = {
   id: string;
   name: string;
@@ -13,9 +15,10 @@ export type DailyEvent = {
   noJailOnFail: boolean;
   bonusGoldMin: number;
   bonusGoldMax: number;
+  bankCorruption: boolean;
 };
 
-const EVENTS: DailyEvent[] = [
+export const EVENTS: DailyEvent[] = [
   {
     id: "rush_hour",
     name: "Rush Hour",
@@ -24,6 +27,7 @@ const EVENTS: DailyEvent[] = [
     workMultiplier: 1.6, robBonusChance: 0, robBonusLoot: 0,
     slotMultiplier: 1, duelRewardMultiplier: 1, heistBonusChance: 0,
     expMultiplier: 1, noJailOnFail: false, bonusGoldMin: 0, bonusGoldMax: 0,
+    bankCorruption: false,
   },
   {
     id: "crime_wave",
@@ -33,6 +37,7 @@ const EVENTS: DailyEvent[] = [
     workMultiplier: 1, robBonusChance: 0.25, robBonusLoot: 0.2,
     slotMultiplier: 1, duelRewardMultiplier: 1, heistBonusChance: 0.25,
     expMultiplier: 1, noJailOnFail: false, bonusGoldMin: 0, bonusGoldMax: 0,
+    bankCorruption: false,
   },
   {
     id: "casino_night",
@@ -42,6 +47,7 @@ const EVENTS: DailyEvent[] = [
     workMultiplier: 1, robBonusChance: 0, robBonusLoot: 0,
     slotMultiplier: 2, duelRewardMultiplier: 1, heistBonusChance: 0,
     expMultiplier: 1, noJailOnFail: false, bonusGoldMin: 0, bonusGoldMax: 0,
+    bankCorruption: false,
   },
   {
     id: "tournament",
@@ -51,6 +57,7 @@ const EVENTS: DailyEvent[] = [
     workMultiplier: 1, robBonusChance: 0, robBonusLoot: 0,
     slotMultiplier: 1, duelRewardMultiplier: 1.75, heistBonusChance: 0,
     expMultiplier: 1.5, noJailOnFail: false, bonusGoldMin: 0, bonusGoldMax: 0,
+    bankCorruption: false,
   },
   {
     id: "gold_rush",
@@ -60,6 +67,7 @@ const EVENTS: DailyEvent[] = [
     workMultiplier: 1, robBonusChance: 0, robBonusLoot: 0,
     slotMultiplier: 1, duelRewardMultiplier: 1, heistBonusChance: 0,
     expMultiplier: 1, noJailOnFail: false, bonusGoldMin: 500, bonusGoldMax: 1500,
+    bankCorruption: false,
   },
   {
     id: "royal_amnesty",
@@ -69,6 +77,7 @@ const EVENTS: DailyEvent[] = [
     workMultiplier: 1, robBonusChance: 0, robBonusLoot: 0,
     slotMultiplier: 1, duelRewardMultiplier: 1, heistBonusChance: 0,
     expMultiplier: 1, noJailOnFail: true, bonusGoldMin: 0, bonusGoldMax: 0,
+    bankCorruption: false,
   },
   {
     id: "merchant_blessing",
@@ -78,6 +87,7 @@ const EVENTS: DailyEvent[] = [
     workMultiplier: 1.2, robBonusChance: 0, robBonusLoot: 0,
     slotMultiplier: 1, duelRewardMultiplier: 1.2, heistBonusChance: 0,
     expMultiplier: 2, noJailOnFail: false, bonusGoldMin: 0, bonusGoldMax: 0,
+    bankCorruption: false,
   },
   {
     id: "midnight_heist",
@@ -87,17 +97,43 @@ const EVENTS: DailyEvent[] = [
     workMultiplier: 1, robBonusChance: 0.1, robBonusLoot: 0,
     slotMultiplier: 1, duelRewardMultiplier: 1, heistBonusChance: 0.3,
     expMultiplier: 1, noJailOnFail: false, bonusGoldMin: 0, bonusGoldMax: 0,
+    bankCorruption: false,
+  },
+  {
+    id: "bank_corruption",
+    name: "Korupsi Bank",
+    emoji: "🏛️💸",
+    description: "Bank dibekukan! Semua dana bank dikembalikan ke cash. Ketika event berakhir, 50% cash otomatis masuk bank kembali.",
+    workMultiplier: 1.3, robBonusChance: 0.1, robBonusLoot: 0.1,
+    slotMultiplier: 1, duelRewardMultiplier: 1, heistBonusChance: 0.1,
+    expMultiplier: 1, noJailOnFail: false, bonusGoldMin: 0, bonusGoldMax: 0,
+    bankCorruption: true,
   },
 ];
 
-export function getCurrentEvent(): DailyEvent {
+export function getEventById(id: string): DailyEvent | undefined {
+  return EVENTS.find(e => e.id === id);
+}
+
+function getAutoEvent(): DailyEvent {
   const now = new Date();
   const dayOfYear = Math.floor(
     (now.getTime() - new Date(now.getFullYear(), 0, 0).getTime()) / 86400000
   );
   const period = Math.floor(now.getHours() / 8);
   const seed = dayOfYear * 3 + period;
-  return EVENTS[seed % EVENTS.length]!;
+  // Only use non-bank_corruption events for auto rotation
+  const autoEvents = EVENTS.filter(e => !e.bankCorruption);
+  return autoEvents[seed % autoEvents.length]!;
+}
+
+export function getCurrentEvent(): DailyEvent {
+  const manualId = getManualEventId();
+  if (manualId) {
+    const manual = getEventById(manualId);
+    if (manual) return manual;
+  }
+  return getAutoEvent();
 }
 
 export function getNextEventTime(): Date {

@@ -1,5 +1,10 @@
 import TelegramBot from "node-telegram-bot-api";
 import { getPlayer, updatePlayer, addTransaction } from "../db.js";
+import { getCurrentEvent } from "../events.js";
+
+function checkBankCorruption(): boolean {
+  return getCurrentEvent().bankCorruption === true;
+}
 
 export async function handleBank(bot: TelegramBot, msg: TelegramBot.Message) {
   const chatId = msg.chat.id;
@@ -9,6 +14,15 @@ export async function handleBank(bot: TelegramBot, msg: TelegramBot.Message) {
   const player = await getPlayer(telegramId);
   if (!player) {
     await bot.sendMessage(chatId, `❌ Kamu belum punya karakter!\n\nGunakan /daftar untuk membuat karakter.`);
+    return;
+  }
+
+  if (checkBankCorruption()) {
+    await bot.sendMessage(
+      chatId,
+      `🏛️💸 *BANK SEDANG DIKORUPSI!*\n\n⚠️ Event *Korupsi Bank* sedang berlangsung!\nBank tidak dapat digunakan sementara.\n\n💰 Semua dana bankmu telah dikembalikan ke cash.\nSaat event berakhir, 50% cash akan otomatis masuk bank kembali.\n\n📊 Cash kamu saat ini: *${player.cash.toLocaleString()} Emas*`,
+      { parse_mode: "Markdown" }
+    );
     return;
   }
 
@@ -36,6 +50,11 @@ export async function handleDeposit(bot: TelegramBot, msg: TelegramBot.Message, 
   const chatId = msg.chat.id;
   const telegramId = msg.from?.id;
   if (!telegramId) return;
+
+  if (checkBankCorruption()) {
+    await bot.sendMessage(chatId, `🏛️💸 *BANK DIKORUPSI!*\n\nDeposit tidak tersedia selama event *Korupsi Bank* berlangsung!`, { parse_mode: "Markdown" });
+    return;
+  }
 
   const player = await getPlayer(telegramId);
   if (!player) {
@@ -78,6 +97,11 @@ export async function handleWithdraw(bot: TelegramBot, msg: TelegramBot.Message,
   const telegramId = msg.from?.id;
   if (!telegramId) return;
 
+  if (checkBankCorruption()) {
+    await bot.sendMessage(chatId, `🏛️💸 *BANK DIKORUPSI!*\n\nPenarikan tidak tersedia selama event *Korupsi Bank* berlangsung!`, { parse_mode: "Markdown" });
+    return;
+  }
+
   const player = await getPlayer(telegramId);
   if (!player) {
     await bot.sendMessage(chatId, `❌ Kamu belum punya karakter!`);
@@ -118,6 +142,11 @@ export async function handleTransfer(bot: TelegramBot, msg: TelegramBot.Message,
   const chatId = msg.chat.id;
   const telegramId = msg.from?.id;
   if (!telegramId) return;
+
+  if (checkBankCorruption()) {
+    await bot.sendMessage(chatId, `🏛️💸 *BANK DIKORUPSI!*\n\nTransfer tidak tersedia selama event *Korupsi Bank* berlangsung!`, { parse_mode: "Markdown" });
+    return;
+  }
 
   const player = await getPlayer(telegramId);
   if (!player) {

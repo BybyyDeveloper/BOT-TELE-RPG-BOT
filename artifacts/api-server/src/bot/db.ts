@@ -1,7 +1,8 @@
 import { db, playersTable, transactionsTable, chatsTable } from "@workspace/db";
-import { eq, and } from "drizzle-orm";
+import { eq, and, gt } from "drizzle-orm";
 import type { Player, InsertPlayer, Chat } from "@workspace/db";
 import { CLASSES, calcLevel, EXP_PER_LEVEL } from "./constants.js";
+import { logger } from "../lib/logger.js";
 
 export async function getPlayer(telegramId: number): Promise<Player | null> {
   const result = await db
@@ -17,6 +18,16 @@ export async function getPlayerById(id: number): Promise<Player | null> {
     .select()
     .from(playersTable)
     .where(eq(playersTable.id, id))
+    .limit(1);
+  return result[0] ?? null;
+}
+
+export async function getPlayerByName(name: string): Promise<Player | null> {
+  const { ilike } = await import("drizzle-orm");
+  const result = await db
+    .select()
+    .from(playersTable)
+    .where(ilike(playersTable.characterName, name))
     .limit(1);
   return result[0] ?? null;
 }
@@ -129,4 +140,81 @@ export async function markChatInactive(chatId: number): Promise<void> {
     .update(chatsTable)
     .set({ isActive: false })
     .where(eq(chatsTable.chatId, chatId));
+}
+
+// === OWNER: FREE FROM JAIL ===
+
+export async function freeFromJail(characterName: string): Promise<Player | null> {
+  const player = await getPlayerByName(characterName);
+  if (!player) return null;
+  const updated = await updatePlayer(player.telegramId, {
+    isInJail: false,
+    jailUntil: null,
+  });
+  logger.info({ characterName, telegramId: player.telegramId }, "[OWNER] Freed player from jail");
+  return updated;
+}
+
+// === OWNER: RESET ALL COOLDOWNS ===
+
+export async function resetAllCooldowns(characterName: string): Promise<Player | null> {
+  const player = await getPlayerByName(characterName);
+  if (!player) return null;
+  const updated = await updatePlayer(player.telegramId, {
+    lastWork: null,
+    lastRob: null,
+    lastHeist: null,
+    lastDuel: null,
+    lastSkillUsed: null,
+    lastDailyLogin: null,
+  });
+  logger.info({ characterName, telegramId: player.telegramId }, "[OWNER] Reset all cooldowns for player");
+  return updated;
+}
+
+// === BANK CORRUPTION EVENT ===
+
+export async function flushAllBankToCash(): Promise<{ count: number; totalTransferred: number }> {
+  const players = await getAllPlayers();
+  let count = 0;
+  let totalTransferred = 0;
+
+  for (const player of players) {
+    if (player.bankBalance <= 0) continue;
+    const amount = player.bankBalance;
+    await updatePlayer(player.telegramId, {
+      cash: player.cash + amount,
+      bankBalance: 0,
+    });
+    await addTransaction(player.id, "bank_corruption_flush", amount, "🏛️ Korupsi Bank: Dana bank dikembalikan ke cash");
+    totalTransferred += amount;
+    count++;
+    logger.info({ telegramId: player.telegramId, characterName: player.characterName, amount }, "[BANK CORRUPTION] Flushed bank to cash");
+  }
+
+  logger.warn({ count, totalTransferred }, "[BANK CORRUPTION] EVENT STARTED: All bank balances flushed to cash");
+  return { count, totalTransferred };
+}
+
+export async function refundCashToBank(): Promise<{ count: number; totalTransferred: number }> {
+  const players = await getAllPlayers();
+  let count = 0;
+  let totalTransferred = 0;
+
+  for (const player of players) {
+    if (player.cash <= 0) continue;
+    const refund = Math.floor(player.cash * 0.5);
+    if (refund <= 0) continue;
+    await updatePlayer(player.telegramId, {
+      cash: player.cash - refund,
+      bankBalance: player.bankBalance + refund,
+    });
+    await addTransaction(player.id, "bank_corruption_refund", refund, "🏛️ Korupsi Berakhir: 50% cash dikembalikan ke bank");
+    totalTransferred += refund;
+    count++;
+    logger.info({ telegramId: player.telegramId, characterName: player.characterName, refund }, "[BANK CORRUPTION] Refunded 50% cash back to bank");
+  }
+
+  logger.warn({ count, totalTransferred }, "[BANK CORRUPTION] EVENT ENDED: 50% of all cash refunded to bank");
+  return { count, totalTransferred };
 }
