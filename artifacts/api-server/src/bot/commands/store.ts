@@ -8,14 +8,14 @@ export const STORE_ITEMS = [
     id: "rename",
     name: "🏷️ Ganti Nama",
     description: "Ganti nama karaktermu (2-20 karakter)",
-    price: 1000,
+    price: 10000,
     usage: "/beli rename NamaBaru",
   },
   {
     id: "kelas",
     name: "⚗️ Ganti Kelas",
     description: "Pindah kelas: warrior / mage / rogue / cleric. Stat disesuaikan level.",
-    price: 2000,
+    price: 100000,
     usage: "/beli kelas mage",
   },
   {
