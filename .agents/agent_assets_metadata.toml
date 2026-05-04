@@ -1,0 +1,8 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "T5xQkqobe7pigy2Snutyi"
+uri = "file://artifacts/api-server/dist/pterodactyl-deploy.tar.gz"
+type = "unspecified"
+title = "pterodactyl-deploy.tar.gz — Extract lalu upload isi ke Pterodactyl"
