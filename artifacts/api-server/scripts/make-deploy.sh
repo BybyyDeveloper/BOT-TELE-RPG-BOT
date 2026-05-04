@@ -29,19 +29,32 @@ cat > "$DEPLOY_DIR/package.json" <<'EOF'
 }
 EOF
 
+# Buat template .env — user tinggal isi nilainya dan upload ke Pterodactyl
+cat > "$DEPLOY_DIR/.env" <<'EOF'
+# ====================================================
+# WAJIB DIISI — Salin file ini ke Pterodactyl
+# Ganti nilai <...> dengan nilai yang sebenarnya
+# ====================================================
+
+TELEGRAM_BOT_TOKEN=<token dari @BotFather>
+OWNER_ID=<Telegram ID kamu>
+DATABASE_URL=<postgresql://... dari Neon/Supabase>
+SESSION_SECRET=<string acak panjang>
+PORT=3000
+EOF
+
 echo ""
 echo "✅ Deploy package siap di: $DEPLOY_DIR"
 echo ""
-echo "📋 ISI FOLDER (upload semuanya ke Pterodactyl):"
-ls -lh "$DEPLOY_DIR"
+echo "📋 ISI FOLDER (upload SEMUA ke Pterodactyl):"
+ls -lah "$DEPLOY_DIR"
 echo ""
-echo "⚙️  Pengaturan Pterodactyl yang benar:"
+echo "⚙️  Pengaturan Startup Pterodactyl:"
 echo "   MAIN_FILE    = index.js"
 echo "   NODE_PACKAGES= (kosongkan)"
 echo "   AUTO_UPDATE  = 0"
 echo ""
-echo "🌍 Environment Variables yang wajib di Pterodactyl:"
-echo "   TELEGRAM_BOT_TOKEN = <token bot kamu>"
-echo "   OWNER_ID           = <telegram ID kamu>"
-echo "   DATABASE_URL       = <postgres connection string>"
-echo "   SESSION_SECRET     = <random string panjang>"
+echo "📝 CARA PAKAI .env (tanpa perlu isi Variables panel):"
+echo "   1. Edit file .env di atas, isi semua nilai yang dibutuhkan"
+echo "   2. Upload .env ke /home/container/.env di Pterodactyl"
+echo "   3. Bot akan baca otomatis saat startup"

@@ -107,10 +107,28 @@ async function buildAll() {
       js: `import { createRequire as __bannerCrReq } from 'node:module';
 import __bannerPath from 'node:path';
 import __bannerUrl from 'node:url';
+import { readFileSync as __dotenvRead, existsSync as __dotenvExists } from 'node:fs';
 
 globalThis.require = __bannerCrReq(import.meta.url);
 globalThis.__filename = __bannerUrl.fileURLToPath(import.meta.url);
 globalThis.__dirname = __bannerPath.dirname(globalThis.__filename);
+
+// Auto-load .env file if it exists (for Pterodactyl & bare server deployments)
+try {
+  const __dotenvPath = __bannerPath.join(globalThis.__dirname, '.env');
+  if (__dotenvExists(__dotenvPath)) {
+    const __dotenvLines = __dotenvRead(__dotenvPath, 'utf8').split('\\n');
+    for (const __dotenvLine of __dotenvLines) {
+      const __dotenvTrimmed = __dotenvLine.trim();
+      if (!__dotenvTrimmed || __dotenvTrimmed.startsWith('#')) continue;
+      const __dotenvEq = __dotenvTrimmed.indexOf('=');
+      if (__dotenvEq < 0) continue;
+      const __dotenvKey = __dotenvTrimmed.slice(0, __dotenvEq).trim();
+      const __dotenvVal = __dotenvTrimmed.slice(__dotenvEq + 1).trim().replace(/^["']|["']$/g, '');
+      if (__dotenvKey && !(__dotenvKey in process.env)) process.env[__dotenvKey] = __dotenvVal;
+    }
+  }
+} catch {}
     `,
     },
   });
