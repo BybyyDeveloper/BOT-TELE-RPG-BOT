@@ -1,7 +1,10 @@
 import TelegramBot from "node-telegram-bot-api";
 import { getPlayer, updatePlayer, addTransaction, giveExpAndLevel } from "../db.js";
 import { HEIST_COOLDOWN_MS, HEIST_SUCCESS_CHANCE, JAIL_DURATION_MS, randomInt, formatCooldown } from "../constants.js";
-import { getCurrentEvent } from "../events.js";
+import { getCurrentEvent, getEffectiveCooldown } from "../events.js";
+import { rollMiniEvent } from "../mini-events.js";
+import { applyStatusToReward, applyStatusToSuccess, formatStatuses } from "../player-status.js";
+import { checkAchievements } from "../achievements.js";
 
 const HEIST_TARGETS = [
   { name: "Kedai Roti", emoji: "🍞", minLoot: 300, maxLoot: 800, difficulty: "Mudah" },
@@ -31,10 +34,11 @@ export async function handleHeist(bot: TelegramBot, msg: TelegramBot.Message, ar
     await updatePlayer(telegramId, { isInJail: false, jailUntil: null });
   }
 
+  const effectiveCooldown = getEffectiveCooldown(HEIST_COOLDOWN_MS);
   if (player.lastHeist) {
     const timeSince = Date.now() - player.lastHeist.getTime();
-    if (timeSince < HEIST_COOLDOWN_MS) {
-      const remaining = HEIST_COOLDOWN_MS - timeSince;
+    if (timeSince < effectiveCooldown) {
+      const remaining = effectiveCooldown - timeSince;
       await bot.sendMessage(chatId, `⏳ Kamu masih dalam pengejaran!\n\nTunggu *${formatCooldown(remaining)}* lagi.`, { parse_mode: "Markdown" });
       return;
     }
@@ -45,11 +49,9 @@ export async function handleHeist(bot: TelegramBot, msg: TelegramBot.Message, ar
   const targetIndex = args[0] ? parseInt(args[0]) - 1 : Math.floor(Math.random() * HEIST_TARGETS.length);
   const heistTarget = HEIST_TARGETS[Math.min(Math.max(0, targetIndex), HEIST_TARGETS.length - 1)] ?? HEIST_TARGETS[0]!;
 
-  // Check for heist_buff (from store)
   const heistBuff = player.activeBuffType === "heist_buff";
   if (heistBuff) await updatePlayer(telegramId, { activeBuffType: null });
 
-  // Check for rogue_buff (no jail on fail)
   const rogueBuff = player.activeBuffType === "rogue_buff";
   if (rogueBuff && !heistBuff) await updatePlayer(telegramId, { activeBuffType: null });
 
@@ -57,11 +59,12 @@ export async function handleHeist(bot: TelegramBot, msg: TelegramBot.Message, ar
     + (player.characterClass === "rogue" ? 0.1 : 0)
     + (player.level * 0.01);
 
-  // Event bonus
   if (event.heistBonusChance > 0) successChance += event.heistBonusChance;
-  // Store heist buff
   if (heistBuff) successChance += 0.4;
+  if (event.successBonus) successChance += event.successBonus;
 
+  // [STATUS] Apply player status to success rate
+  successChance = applyStatusToSuccess(telegramId, successChance);
   successChance = Math.max(0.05, Math.min(successChance, 0.95));
 
   const bonuses: string[] = [];
@@ -70,6 +73,11 @@ export async function handleHeist(bot: TelegramBot, msg: TelegramBot.Message, ar
   if (heistBuff) bonuses.push("🏴‍☠️ Buff Heist: +40% sukses (store)");
   if (event.noJailOnFail) bonuses.push(`🕊️ Event ${event.name}: bebas penjara jika gagal`);
   if (rogueBuff) bonuses.push("💨 Buff Kabur: bebas penjara jika gagal");
+  if (event.successBonus) bonuses.push(`${event.emoji} ${event.name}: +${Math.round(event.successBonus * 100)}% sukses`);
+  if (event.crimeMultiplier && event.crimeMultiplier > 1) bonuses.push(`${event.emoji} ${event.name}: loot ×${event.crimeMultiplier} 🌑`);
+  if (event.blackMarket) bonuses.push(`${event.emoji} ${event.name}: loot +30% (Pasar Gelap)`);
+  if (event.doubleOrNothing) bonuses.push(`🎲 Double or Nothing aktif! (50% 2x, 50% 0)`);
+  if (event.cooldownReduction) bonuses.push(`${event.emoji} ${event.name}: cooldown -${Math.round(event.cooldownReduction * 100)}%`);
 
   const planningMsg = [
     `🔍 *MERENCANAKAN HEIST...*\n\nTarget: ${heistTarget.emoji} *${heistTarget.name}*\nKesulitan: *${heistTarget.difficulty}*\nPeluang Sukses: *${Math.round(successChance * 100)}%*`,
@@ -84,21 +92,60 @@ export async function handleHeist(bot: TelegramBot, msg: TelegramBot.Message, ar
 
   if (success) {
     let loot = randomInt(heistTarget.minLoot, heistTarget.maxLoot);
-    // Rogue passive: +10% loot
     if (player.characterClass === "rogue") loot = Math.floor(loot * 1.1);
+
+    // [EVENT] blood_moon crime multiplier
+    if (event.crimeMultiplier && event.crimeMultiplier > 1) {
+      loot = Math.floor(loot * event.crimeMultiplier);
+    }
+
+    // [EVENT] black_market +30%
+    if (event.blackMarket) {
+      loot = Math.floor(loot * 1.3);
+    }
+
+    // [STATUS] Apply player status effects to loot
+    const { amount: afterStatus, modifiers: statusMods } = applyStatusToReward(telegramId, loot);
+    loot = afterStatus;
+    bonuses.push(...statusMods);
+
+    // [EVENT] double_or_nothing
+    let doubleOrNothingMsg: string | null = null;
+    if (event.doubleOrNothing) {
+      if (Math.random() < 0.5) {
+        loot = loot * 2;
+        doubleOrNothingMsg = `🎲 *Double or Nothing: DOUBLE!* (loot 2x!)`;
+      } else {
+        loot = 0;
+        doubleOrNothingMsg = `🎲 *Double or Nothing: NOTHING!* (loot 0)`;
+      }
+    }
 
     let expGain = Math.floor((50 + (targetIndex * 20)) * event.expMultiplier);
 
-    await updatePlayer(telegramId, {
-      cash: player.cash + loot,
-      lastHeist: new Date(),
-    });
-
+    await updatePlayer(telegramId, { cash: player.cash + loot, lastHeist: new Date() });
     await addTransaction(player.id, "heist_success", loot, `Heist ${heistTarget.name}`);
     const { leveled, newLevel } = await giveExpAndLevel(telegramId, expGain);
 
+    // [MINI EVENT] 8% chance on success
+    const mini = rollMiniEvent(telegramId, player.characterName, "heist", player.cash + loot);
+    if (mini.triggered && mini.goldDelta !== 0) {
+      await updatePlayer(telegramId, { cash: player.cash + loot + mini.goldDelta });
+      await addTransaction(player.id, mini.goldDelta > 0 ? "mini_event_bonus" : "mini_event_loss", mini.goldDelta, `Mini event heist`);
+    }
+
+    // [ACHIEVEMENT] check
+    const updatedPlayer = { ...player, cash: player.cash + loot, level: newLevel };
+    const { totalGold: achGold, message: achMsg } = checkAchievements(telegramId, updatedPlayer, { actionType: "heist", levelReached: newLevel });
+    if (achGold > 0) {
+      await updatePlayer(telegramId, { cash: player.cash + loot + (mini.goldDelta ?? 0) + achGold });
+      await addTransaction(player.id, "achievement_reward", achGold, `Achievement reward`);
+    }
+
+    const cooldownLabel = event.cooldownReduction ? `${Math.round(effectiveCooldown / 3_600_000)}j` : "2 jam";
+
     let text = `
-🎰 *HEIST BERHASIL!* 
+🎰 *HEIST BERHASIL!*
 
 ${heistTarget.emoji} Target: *${heistTarget.name}*
 
@@ -106,42 +153,43 @@ ${heistTarget.emoji} Target: *${heistTarget.name}*
 ⚡ EXP: *+${expGain}*
 💼 Total Cash: *${(player.cash + loot).toLocaleString()} Emas*
 ${bonuses.length > 0 ? "\n" + bonuses.join("\n") : ""}
+${doubleOrNothingMsg ? doubleOrNothingMsg + "\n" : ""}
 _${player.characterName} berhasil kabur tanpa jejak!_ 🏃‍♂️
 
-⏰ Heist lagi dalam 2 jam
+⏰ Heist lagi dalam ${cooldownLabel}
     `.trim();
 
-    if (leveled) {
-      text += `\n\n🎉 *LEVEL UP!* Sekarang Level ${newLevel}!`;
-    }
+    const statusStr = formatStatuses(telegramId);
+    if (statusStr) text += `\n\n🔮 *Status aktif:* ${statusStr}`;
+    if (leveled) text += `\n\n🎉 *LEVEL UP!* Sekarang Level ${newLevel}!`;
+    if (mini.triggered) text += `\n\n${mini.message}`;
+    if (achMsg) text += `\n${achMsg}`;
 
     await bot.sendMessage(chatId, text, { parse_mode: "Markdown" });
 
   } else {
     const noJail = rogueBuff || event.noJailOnFail;
+    let fine = randomInt(100, 300) * (targetIndex + 1);
+
+    // [EVENT] blood_moon: penalty 2x
+    if (event.penaltyMultiplier && event.penaltyMultiplier > 1) {
+      fine = Math.floor(fine * event.penaltyMultiplier);
+    }
+
+    const actualFine = Math.min(fine, player.cash);
 
     if (noJail) {
-      const fine = randomInt(100, 300) * (targetIndex + 1);
-      const actualFine = Math.min(fine, player.cash);
-
-      await updatePlayer(telegramId, {
-        cash: player.cash - actualFine,
-        lastHeist: new Date(),
-      });
-
+      await updatePlayer(telegramId, { cash: player.cash - actualFine, lastHeist: new Date() });
       await addTransaction(player.id, "jail_fine", -actualFine, `Denda heist ${heistTarget.name} gagal (no jail)`);
 
       const reason = rogueBuff ? "Buff *Kabur* aktif" : `Event *${event.name}*`;
-      await bot.sendMessage(
-        chatId,
-        `🚨 *HEIST GAGAL!*\n\n${heistTarget.emoji} Target: *${heistTarget.name}*\n\n💸 Denda: *${actualFine.toLocaleString()} Emas*\n✅ ${reason} — kamu TIDAK masuk penjara!\n\n_Lebih hati-hati lain kali!_ 😓`,
-        { parse_mode: "Markdown" }
-      );
+      let txt = `🚨 *HEIST GAGAL!*\n\n${heistTarget.emoji} Target: *${heistTarget.name}*\n\n💸 Denda: *${actualFine.toLocaleString()} Emas*\n✅ ${reason} — kamu TIDAK masuk penjara!\n\n_Lebih hati-hati lain kali!_ 😓`;
+      if (event.penaltyMultiplier && event.penaltyMultiplier > 1) txt += `\n☠️ Denda 2x karena ${event.name}!`;
+      await bot.sendMessage(chatId, txt, { parse_mode: "Markdown" });
     } else {
-      const jailDuration = JAIL_DURATION_MS * (1 + targetIndex * 0.5);
+      const baseDur = JAIL_DURATION_MS * (1 + targetIndex * 0.5);
+      const jailDuration = event.penaltyMultiplier ? Math.floor(baseDur * event.penaltyMultiplier) : baseDur;
       const jailUntil = new Date(Date.now() + jailDuration);
-      const fine = randomInt(100, 500) * (targetIndex + 1);
-      const actualFine = Math.min(fine, player.cash);
 
       await updatePlayer(telegramId, {
         cash: player.cash - actualFine,
@@ -149,14 +197,11 @@ _${player.characterName} berhasil kabur tanpa jejak!_ 🏃‍♂️
         isInJail: true,
         jailUntil,
       });
-
       await addTransaction(player.id, "jail_fine", -actualFine, `Denda heist ${heistTarget.name} gagal`);
 
-      await bot.sendMessage(
-        chatId,
-        `🚨 *HEIST GAGAL! TERTANGKAP!*\n\n${heistTarget.emoji} Target: *${heistTarget.name}*\n\n💸 Denda: *${actualFine.toLocaleString()} Emas*\n🔒 Masuk penjara: *${formatCooldown(jailDuration)}*\n\n_Lebih hati-hati lain kali!_ 😓`,
-        { parse_mode: "Markdown" }
-      );
+      let txt = `🚨 *HEIST GAGAL! TERTANGKAP!*\n\n${heistTarget.emoji} Target: *${heistTarget.name}*\n\n💸 Denda: *${actualFine.toLocaleString()} Emas*\n🔒 Masuk penjara: *${formatCooldown(jailDuration)}*\n\n_Lebih hati-hati lain kali!_ 😓`;
+      if (event.penaltyMultiplier && event.penaltyMultiplier > 1) txt += `\n\n☠️ *${event.name}:* hukuman ×${event.penaltyMultiplier}!`;
+      await bot.sendMessage(chatId, txt, { parse_mode: "Markdown" });
     }
   }
 }
@@ -172,10 +217,11 @@ export async function handleHeistMenu(bot: TelegramBot, msg: TelegramBot.Message
     text += `   ⚠️ Kesulitan: ${t.difficulty}\n\n`;
   });
   text += `💡 Kelas *Rogue* punya bonus +10% peluang sukses!\n`;
-  if (event.heistBonusChance > 0) {
-    text += `${event.emoji} Event *${event.name}*: +${Math.round(event.heistBonusChance * 100)}% bonus sukses!`;
-  }
-  text += `\n🏴‍☠️ Buff Heist dari toko: +40% sukses (gunakan /toko)`;
+  if (event.heistBonusChance > 0) text += `${event.emoji} Event *${event.name}*: +${Math.round(event.heistBonusChance * 100)}% bonus sukses!\n`;
+  if (event.crimeMultiplier && event.crimeMultiplier > 1) text += `${event.emoji} *${event.name}:* loot ×${event.crimeMultiplier}!\n`;
+  if (event.blackMarket) text += `${event.emoji} *${event.name}:* loot +30% (Pasar Gelap)!\n`;
+  if (event.doubleOrNothing) text += `🎲 *Double or Nothing:* 50% dapat 2x loot, 50% dapat 0!\n`;
+  text += `🏴‍☠️ Buff Heist dari toko: +40% sukses (gunakan /toko)`;
 
   await bot.sendMessage(chatId, text, { parse_mode: "Markdown" });
 }

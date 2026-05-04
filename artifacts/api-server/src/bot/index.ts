@@ -27,13 +27,17 @@ import {
   handleBebaskan,
   handleResetCooldown,
   handleBagiCash,
+  handleWorldBoss,
+  handleDisaster,
+  handleTreasureRain,
+  handleOwnerChaosSwitch,
 } from "./commands/owner.js";
 import { handleStore, handleBuy } from "./commands/store.js";
+import { handleAttackBoss, handleBossInfo } from "./commands/worldevent.js";
+import { purgeExpiredStatuses } from "./player-status.js";
 
 // =============================================
 // OFFLINE GUARD
-// Messages older than 60s from bot start time are skipped.
-// On restart, only messages from the last 1 minute are processed.
 // =============================================
 const OFFLINE_CUTOFF_SECONDS = 60;
 
@@ -65,14 +69,7 @@ async function logPlayerActivity(msg: TelegramBot.Message): Promise<void> {
     : `${from.first_name ?? ""} ${from.last_name ?? ""}`.trim();
 
   logger.info(
-    {
-      telegramId: from.id,
-      playerName,
-      chatId: chat.id,
-      chatType: chatTypeLabel,
-      chatName,
-      command: msg.text?.split(" ")[0] ?? "(non-command)",
-    },
+    { telegramId: from.id, playerName, chatId: chat.id, chatType: chatTypeLabel, chatName, command: msg.text?.split(" ")[0] ?? "(non-command)" },
     `[PLAYER] ${playerName} [${chatTypeLabel}] "${chatName}" — ${msg.text?.slice(0, 60) ?? "?"}`
   );
 }
@@ -84,16 +81,9 @@ async function onBankCorruptionStart(bot: TelegramBot): Promise<void> {
   try {
     const { count, totalTransferred } = await flushAllBankToCash();
     logger.warn({ count, totalTransferred }, "[BANK CORRUPTION] Started — all bank balances flushed to cash");
-
     const chats = await getAllChats();
     const announcement =
-      `🏛️💸 *EVENT: KORUPSI BANK!*\n\n` +
-      `⚠️ Bank telah dikorupsi!\n\n` +
-      `💰 Semua dana bank dikembalikan ke cash pemain.\n` +
-      `🚫 Bank *tidak dapat digunakan* selama event berlangsung.\n\n` +
-      `📌 Saat event berakhir, *50% cash kamu* otomatis masuk bank.\n\n` +
-      `_Jaga cash-mu baik-baik!_ 🎭`;
-
+      `🏛️💸 *EVENT: KORUPSI BANK!*\n\n⚠️ Bank telah dikorupsi!\n\n💰 Semua dana bank dikembalikan ke cash pemain.\n🚫 Bank *tidak dapat digunakan* selama event berlangsung.\n\n📌 Saat event berakhir, *50% cash kamu* otomatis masuk bank.\n\n_Jaga cash-mu baik-baik!_ 🎭`;
     for (const chat of chats) {
       try { await bot.sendMessage(chat.chatId, announcement, { parse_mode: "Markdown" }); await delay(150); } catch {}
     }
@@ -106,15 +96,9 @@ async function onBankCorruptionEnd(bot: TelegramBot): Promise<void> {
   try {
     const { count, totalTransferred } = await refundCashToBank();
     logger.warn({ count, totalTransferred }, "[BANK CORRUPTION] Ended — 50% cash refunded to bank");
-
     const chats = await getAllChats();
     const announcement =
-      `🏛️✅ *EVENT KORUPSI BANK BERAKHIR!*\n\n` +
-      `Bank kembali normal dan bisa digunakan.\n\n` +
-      `💰 *50% cash kamu* telah dipindahkan ke bank.\n` +
-      `🏦 Cek saldo dengan /bank\n\n` +
-      `_Semoga tidak ada korupsi lagi!_ 🕊️`;
-
+      `🏛️✅ *EVENT KORUPSI BANK BERAKHIR!*\n\nBank kembali normal dan bisa digunakan.\n\n💰 *50% cash kamu* telah dipindahkan ke bank.\n🏦 Cek saldo dengan /bank\n\n_Semoga tidak ada korupsi lagi!_ 🕊️`;
     for (const chat of chats) {
       try { await bot.sendMessage(chat.chatId, announcement, { parse_mode: "Markdown" }); await delay(150); } catch {}
     }
@@ -151,8 +135,7 @@ function startEventWatcher(bot: TelegramBot): void {
           await onBankCorruptionEnd(bot);
         } else {
           const chats = await getAllChats();
-          const msg =
-            `🎉 *EVENT BARU!*\n\n${current.emoji} *${current.name}*\n_${current.description}_\n\nSemangat bermain!`;
+          const msg = `🎉 *EVENT BARU!*\n\n${current.emoji} *${current.name}*\n_${current.description}_\n\nSemangat bermain!`;
           for (const chat of chats) {
             try { await bot.sendMessage(chat.chatId, msg, { parse_mode: "Markdown" }); await delay(150); } catch {}
           }
@@ -169,6 +152,16 @@ function startEventWatcher(bot: TelegramBot): void {
 }
 
 // =============================================
+// STATUS PURGER (every 5 minutes)
+// =============================================
+function startStatusPurger(): void {
+  setInterval(() => {
+    purgeExpiredStatuses();
+  }, 5 * 60_000);
+  logger.info("[STATUS PURGER] Started (interval: 5m)");
+}
+
+// =============================================
 // STARTUP: PRINT PLAYER LIST
 // =============================================
 async function printPlayerList(): Promise<void> {
@@ -177,17 +170,7 @@ async function printPlayerList(): Promise<void> {
     logger.info({ count: players.length }, "[STARTUP] ===== DAFTAR PEMAIN TERDAFTAR =====");
     players.forEach((p, i) => {
       logger.info(
-        {
-          no: i + 1,
-          characterName: p.characterName,
-          class: p.characterClass,
-          level: p.level,
-          telegramId: p.telegramId,
-          username: `@${p.username}`,
-          cash: p.cash,
-          bankBalance: p.bankBalance,
-          isInJail: p.isInJail,
-        },
+        { no: i + 1, characterName: p.characterName, class: p.characterClass, level: p.level, telegramId: p.telegramId, username: `@${p.username}`, cash: p.cash, bankBalance: p.bankBalance, isInJail: p.isInJail },
         `[PLAYER ${i + 1}] ${p.characterName} (${p.characterClass}) Lv.${p.level} | @${p.username} | Cash: ${p.cash} | Bank: ${p.bankBalance}${p.isInJail ? " | 🔒 JAIL" : ""}`
       );
     });
@@ -217,23 +200,12 @@ export function createBot(): TelegramBot | null {
   bot.on("message", async (msg) => {
     if (isMessageStale(msg)) {
       const age = BOT_START_TIME - msg.date;
-      logger.warn(
-        { from: msg.from?.username ?? msg.from?.id, chatId: msg.chat.id, ageSeconds: age, text: msg.text?.slice(0, 50) },
-        `[OFFLINE GUARD] Skipping stale message (${age}s old)`
-      );
+      logger.warn({ from: msg.from?.username ?? msg.from?.id, chatId: msg.chat.id, ageSeconds: age, text: msg.text?.slice(0, 50) }, `[OFFLINE GUARD] Skipping stale message (${age}s old)`);
       return;
     }
-
     logPlayerActivity(msg).catch(() => {});
-
     const chat = msg.chat;
-    upsertChat({
-      chatId: chat.id,
-      chatType: chat.type,
-      title: chat.title,
-      username: chat.username,
-      firstName: chat.first_name,
-    }).catch(() => {});
+    upsertChat({ chatId: chat.id, chatType: chat.type, title: chat.title, username: chat.username, firstName: chat.first_name }).catch(() => {});
   });
 
   // === CORE ===
@@ -330,34 +302,25 @@ export function createBot(): TelegramBot | null {
     handleGuessNumber(bot, msg, args).catch((e) => logger.error({ e }, "Error in /tebak"));
   });
 
+  // === WORLD EVENTS (player) ===
+  bot.onText(/\/serangboss/, (msg) => { if (isMessageStale(msg)) return; handleAttackBoss(bot, msg).catch((e) => logger.error({ e }, "Error in /serangboss")); });
+  bot.onText(/\/infoboss/, (msg) => { if (isMessageStale(msg)) return; handleBossInfo(bot, msg).catch((e) => logger.error({ e }, "Error in /infoboss")); });
+
   // === OWNER COMMANDS ===
   bot.onText(/\/broadcast(?:\s+(.+))?/, (msg, match) => {
     if (isMessageStale(msg)) return;
     const args = match?.[1]?.trim().split(/\s+/) ?? [];
     handleBroadcast(bot, msg, args).catch((e) => logger.error({ e }, "Error in /broadcast"));
   });
-  bot.onText(/\/forward/, (msg) => {
-    if (isMessageStale(msg)) return;
-    handleForward(bot, msg).catch((e) => logger.error({ e }, "Error in /forward"));
-  });
-  bot.onText(/\/ownerstats/, (msg) => {
-    if (isMessageStale(msg)) return;
-    handleOwnerStats(bot, msg).catch((e) => logger.error({ e }, "Error in /ownerstats"));
-  });
-  bot.onText(/\/listevents/, (msg) => {
-    if (isMessageStale(msg)) return;
-    handleListEvents(bot, msg).catch((e) => logger.error({ e }, "Error in /listevents"));
-  });
+  bot.onText(/\/forward/, (msg) => { if (isMessageStale(msg)) return; handleForward(bot, msg).catch((e) => logger.error({ e }, "Error in /forward")); });
+  bot.onText(/\/ownerstats/, (msg) => { if (isMessageStale(msg)) return; handleOwnerStats(bot, msg).catch((e) => logger.error({ e }, "Error in /ownerstats")); });
+  bot.onText(/\/listevents/, (msg) => { if (isMessageStale(msg)) return; handleListEvents(bot, msg).catch((e) => logger.error({ e }, "Error in /listevents")); });
   bot.onText(/\/setevent(?:\s+(.+))?/, (msg, match) => {
     if (isMessageStale(msg)) return;
     const args = match?.[1]?.trim().split(/\s+/) ?? [];
-    handleSetEvent(bot, msg, args, () => onBankCorruptionStart(bot), () => onBankCorruptionEnd(bot))
-      .catch((e) => logger.error({ e }, "Error in /setevent"));
+    handleSetEvent(bot, msg, args, () => onBankCorruptionStart(bot), () => onBankCorruptionEnd(bot)).catch((e) => logger.error({ e }, "Error in /setevent"));
   });
-  bot.onText(/\/clearevent/, (msg) => {
-    if (isMessageStale(msg)) return;
-    handleClearEvent(bot, msg, () => onBankCorruptionEnd(bot)).catch((e) => logger.error({ e }, "Error in /clearevent"));
-  });
+  bot.onText(/\/clearevent/, (msg) => { if (isMessageStale(msg)) return; handleClearEvent(bot, msg, () => onBankCorruptionEnd(bot)).catch((e) => logger.error({ e }, "Error in /clearevent")); });
   bot.onText(/\/bebaskan(?:\s+(.+))?/, (msg, match) => {
     if (isMessageStale(msg)) return;
     const args = match?.[1]?.trim().split(/\s+/) ?? [];
@@ -374,14 +337,27 @@ export function createBot(): TelegramBot | null {
     handleBagiCash(bot, msg, args).catch((e) => logger.error({ e }, "Error in /bagicash"));
   });
 
+  // === OWNER: WORLD EVENTS ===
+  bot.onText(/\/worldboss(?:\s+(\d+))?/, (msg, match) => {
+    if (isMessageStale(msg)) return;
+    const args = match?.[1] ? [match[1]] : [];
+    handleWorldBoss(bot, msg, args).catch((e) => logger.error({ e }, "Error in /worldboss"));
+  });
+  bot.onText(/\/disaster/, (msg) => { if (isMessageStale(msg)) return; handleDisaster(bot, msg).catch((e) => logger.error({ e }, "Error in /disaster")); });
+  bot.onText(/\/treasurerain(?:\s+(\d+))?/, (msg, match) => {
+    if (isMessageStale(msg)) return;
+    const args = match?.[1] ? [match[1]] : [];
+    handleTreasureRain(bot, msg, args).catch((e) => logger.error({ e }, "Error in /treasurerain"));
+  });
+  bot.onText(/\/chaosswitch/, (msg) => { if (isMessageStale(msg)) return; handleOwnerChaosSwitch(bot, msg).catch((e) => logger.error({ e }, "Error in /chaosswitch")); });
+
   // === POST-INIT ===
   printPlayerList();
   startEventWatcher(bot);
+  startStatusPurger();
 
   logger.info("[BOT] Telegram RPG Bot started successfully!");
   return bot;
 }
 
-function delay(ms: number): Promise<void> {
-  return new Promise(resolve => setTimeout(resolve, ms));
-}
+function delay(ms: number): Promise<void> { return new Promise(r => setTimeout(r, ms)); }
