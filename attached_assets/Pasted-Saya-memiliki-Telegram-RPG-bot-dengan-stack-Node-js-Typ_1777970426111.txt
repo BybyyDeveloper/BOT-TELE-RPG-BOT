@@ -1,0 +1,263 @@
+Saya memiliki Telegram RPG bot dengan stack:
+
+* Node.js + TypeScript
+* PostgreSQL
+* Bot sudah LIVE dan kompleks
+
+PENTING:
+
+* JANGAN rewrite sistem
+* JANGAN ubah struktur database utama
+* Hanya FIX + TAMBAH fitur modular
+
+==================================================
+🐞 1. FIX TOTAL ACHIEVEMENT SYSTEM (KRITIS)
+===========================================
+
+MASALAH UTAMA:
+
+* Achievement muncul berulang setiap /kerja
+* Harusnya hanya muncul SEKALI seumur hidup player
+
+==================================================
+SOLUSI WAJIB:
+=============
+
+1. Tambahkan sistem "UNLOCKED FLAG"
+
+Setiap achievement HARUS memiliki status:
+
+* unlocked: boolean
+* unlocked_at: timestamp
+
+Jika database belum ada:
+
+* gunakan JSON field (misalnya achievements JSON)
+  ATAU
+* gunakan struktur terpisah (mapping userId → achievementId)
+
+==================================================
+LOGIC WAJIB:
+============
+
+function checkAchievement(userId, achievementId, progressValue) {
+
+const ach = getUserAchievement(userId, achievementId);
+
+// ❗ jika sudah unlock → STOP
+if (ach?.unlocked) {
+console.log(`[ACH_SKIP] ${userId} already unlocked ${achievementId}`);
+return;
+}
+
+// update progress
+const progress = updateProgress(userId, achievementId, progressValue);
+
+if (progress >= requirement) {
+
+```
+markAsUnlocked(userId, achievementId);
+
+giveReward(userId, achievement.reward);
+
+console.log(`[ACHIEVEMENT] ${userId} unlocked ${achievementId}`);
+```
+
+}
+}
+
+==================================================
+WAJIB:
+======
+
+✔ Achievement hanya bisa unlock 1x seumur hidup
+✔ Reward hanya diberikan 1x
+✔ Tidak boleh spam muncul lagi
+✔ Aman dari race condition (gunakan transaction jika perlu)
+
+==================================================
+📖 2. /HELP INLINE BUTTON (MODERN UI)
+=====================================
+
+Gunakan Telegram Inline Keyboard
+
+Kategori:
+
+* ⚔️ Aksi
+* 🏦 Bank
+* 🎰 Kasino
+* ✨ Skill
+* 🏪 Toko
+* 📊 Statistik
+* 📅 Event
+* 👑 Owner (HANYA muncul jika owner)
+
+WAJIB:
+
+* gunakan editMessageText
+* tidak spam chat baru
+* semua command HARUS sinkron dengan code
+
+==================================================
+🔐 3. OWNER INLINE MENU (SUPER AMAN)
+====================================
+
+Command:
+/owner
+
+Setup:
+const OWNER_IDS = [ID_KAMU];
+
+function isOwner(userId) {
+return OWNER_IDS.includes(userId);
+}
+
+Jika bukan owner:
+→ "❌ Kamu bukan owner bot ini"
+
+Jika owner:
+→ tampilkan inline menu:
+
+[📊 Stats]   [📅 Event]
+[💰 Economy] [🧑 Player]
+[📢 Broadcast]
+[❌ Close]
+
+==================================================
+VALIDASI WAJIB:
+===============
+
+* cek saat buka menu
+* cek saat callback query
+* tidak boleh bypass via callback_data
+
+==================================================
+SUBMENU:
+========
+
+📊 Stats:
+
+* total user
+* total gold beredar
+* total transaksi
+
+📅 Event:
+
+* set event
+* clear event
+* list event
+
+💰 Economy:
+
+* bagicash
+* setcash
+* kurangicash
+
+🧑 Player:
+
+* hapus karakter
+* reset cooldown
+* bebaskan penjara
+
+==================================================
+🔧 4. SINKRONISASI COMMAND
+==========================
+
+✔ semua command ada di /help
+✔ tidak ada command ghost
+✔ tidak ada command yatim
+
+==================================================
+🏪 5. OPTIMASI TOKO (ANTI OVERPOWER PLAYER)
+===========================================
+
+Tambahkan item:
+
+* mega_buff_kerja → kerja 5x
+* insurance → gagal rampok tidak rugi
+* heist_master → +70% success
+* casino_vip → menang judi 3x
+* shield_pro → anti dirampok 1x
+
+Tambahkan:
+
+* scaling harga jika player > 500k gold
+
+==================================================
+🧠 6. TAMBAHKAN CLASS BARU
+==========================
+
+🛡️ Paladin:
+
+* HP tinggi
+* regen HP
+* skill: kebal 1 serangan
+
+🧪 Alchemist:
+
+* bonus random
+* skill: gandakan reward random
+
+WAJIB:
+
+* scaling level
+* masuk ke /kelas & /daftar
+* tidak merusak class lama
+
+==================================================
+👑 7. OWNER COMMAND TAMBAHAN
+============================
+
+/hapuskarakter [nama]
+→ hapus user dari database
+
+/setcash [nama] [jumlah]
+→ set uang
+
+/kurangicash [nama] [jumlah]
+→ kurangi uang
+
+WAJIB:
+
+* validasi aman
+* tidak boleh minus error
+* logging
+
+==================================================
+💱 8. KONVERSI EMAS → RUPIAH
+============================
+
+Command:
+/tukarkan [jumlah]
+
+Config:
+
+Output:
+"💱 Kamu menukarkan X emas menjadi RpY, SEGERA HUBUNGI OWNER UNTUK MENGECEK KETERSEDIAN SALDO, " bawahnya ada inline button ke owner, terus ada note: saldo tidak selalu sedia, semua saldo berdasarkan dari donasi temen2, jadi support kalian, untuk kalian juga
+
+==================================================
+🛡️ 9. SAFETY SYSTEM
+====================
+
+WAJIB:
+
+* try/catch semua command
+* tidak crash jika user tidak ditemukan
+* fallback jika null/undefined
+
+==================================================
+📦 10. OUTPUT YANG DIINGINKAN
+=============================
+
+* kode modular
+* TypeScript friendly
+* siap tempel
+* tidak merusak sistem existing
+
+==================================================
+CATATAN:
+Bot ini production & multi-group:
+
+* prioritaskan stabilitas
+* hindari query berat
+* gunakan cache jika perlu

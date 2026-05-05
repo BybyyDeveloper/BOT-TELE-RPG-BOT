@@ -1,5 +1,7 @@
 import { logger } from "../lib/logger.js";
 import type { Player } from "@workspace/db";
+import { db, transactionsTable } from "@workspace/db";
+import { eq, and } from "drizzle-orm";
 
 export type AchievementDef = {
   id: string;
@@ -18,16 +20,49 @@ export type AchievementCtx = {
   levelReached?: number;
 };
 
-// In-memory: survives only while bot is running (acceptable per design constraints)
-const _store = new Map<number, Set<string>>();
+// In-memory cache: playerId (integer) → Set<achievementId>
+// This prevents repeated DB queries within the same session
+const _cache = new Map<number, Set<string>>();
+const _loadedFromDb = new Set<number>();
 
-function _getSet(telegramId: number): Set<string> {
-  if (!_store.has(telegramId)) _store.set(telegramId, new Set());
-  return _store.get(telegramId)!;
+async function ensureLoaded(playerId: number): Promise<Set<string>> {
+  if (_loadedFromDb.has(playerId)) return _cache.get(playerId) ?? new Set();
+
+  try {
+    const rows = await db
+      .select({ description: transactionsTable.description })
+      .from(transactionsTable)
+      .where(and(
+        eq(transactionsTable.playerId, playerId),
+        eq(transactionsTable.type, "achievement_unlock"),
+      ));
+
+    const set = new Set(rows.map(r => r.description));
+    _cache.set(playerId, set);
+    _loadedFromDb.add(playerId);
+    return set;
+  } catch (err) {
+    logger.warn({ err, playerId }, "[ACHIEVEMENT] Failed to load from DB, using memory cache");
+    return _cache.get(playerId) ?? new Set();
+  }
 }
 
-export function hasAchieved(telegramId: number, id: string): boolean {
-  return _getSet(telegramId).has(id);
+async function markAchievementInDb(playerId: number, achievementId: string): Promise<void> {
+  try {
+    await db.insert(transactionsTable).values({
+      playerId,
+      type: "achievement_unlock",
+      amount: 0,
+      description: achievementId,
+    });
+  } catch (err) {
+    logger.warn({ err, playerId, achievementId }, "[ACHIEVEMENT] Failed to persist to DB");
+  }
+}
+
+export async function hasAchieved(playerId: number, id: string): Promise<boolean> {
+  const set = await ensureLoaded(playerId);
+  return set.has(id);
 }
 
 export const ACHIEVEMENTS: AchievementDef[] = [
@@ -126,21 +161,21 @@ export type AchievementResult = {
   message: string;
 };
 
-export function checkAchievements(
-  telegramId: number,
+export async function checkAchievements(
   player: Player,
   ctx?: AchievementCtx,
-): AchievementResult {
-  const set = _getSet(telegramId);
+): Promise<AchievementResult> {
+  const set = await ensureLoaded(player.id);
   const newAchievements: AchievementDef[] = [];
 
   for (const ach of ACHIEVEMENTS) {
-    if (set.has(ach.id)) continue;
+    if (set.has(ach.id)) continue; // Already unlocked — SKIP
     try {
       if (ach.check(player, ctx)) {
-        set.add(ach.id);
+        set.add(ach.id); // Update memory cache immediately
+        await markAchievementInDb(player.id, ach.id); // Persist to DB
         newAchievements.push(ach);
-        logger.info({ telegramId, id: ach.id, name: ach.name }, "[ACHIEVEMENT] Unlocked");
+        logger.info({ playerId: player.id, telegramId: player.telegramId, id: ach.id, name: ach.name }, "[ACHIEVEMENT] Unlocked");
       }
     } catch {}
   }

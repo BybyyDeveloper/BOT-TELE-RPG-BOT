@@ -33,7 +33,7 @@ function isWeekend(): boolean {
   return day === 0 || day === 6;
 }
 
-export async function handleDailyLogin(bot: TelegramBot, msg: TelegramBot.Message) {
+export async function handleDailyLogin(bot: TelegramBot, msg: TelegramBot.Message): Promise<void> {
   const chatId = msg.chat.id;
   const telegramId = msg.from?.id;
   if (!telegramId) return;
@@ -103,9 +103,9 @@ export async function handleDailyLogin(bot: TelegramBot, msg: TelegramBot.Messag
 
   if (tier.exp > 0) await giveExpAndLevel(telegramId, tier.exp);
 
-  // [ACHIEVEMENT] check
+  // [ACHIEVEMENT] check (async, persists to DB)
   const updatedPlayer = { ...player, cash: player.cash + totalCash };
-  const { totalGold: achGold, message: achMsg } = checkAchievements(telegramId, updatedPlayer, { actionType: "work" });
+  const { totalGold: achGold, message: achMsg } = await checkAchievements(updatedPlayer, { actionType: "work" });
   if (achGold > 0) {
     await updatePlayer(telegramId, { cash: player.cash + totalCash + achGold });
     await addTransaction(player.id, "achievement_reward", achGold, `Achievement reward`);

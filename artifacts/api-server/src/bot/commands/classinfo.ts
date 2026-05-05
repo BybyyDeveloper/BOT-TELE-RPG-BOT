@@ -10,11 +10,11 @@ export async function handleClassInfo(bot: TelegramBot, msg: TelegramBot.Message
     text += `${cls.emoji} *${cls.name}*\n`;
     text += `❤️ HP: ${cls.hp} | ⚔️ ATK: ${cls.attack} | 🛡️ DEF: ${cls.defense}\n`;
     text += `📝 ${cls.description}\n`;
-    if (key === "rogue") text += `🌟 _Bonus: +15% peluang rampok, +10% peluang heist_\n`;
-    text += `\n`;
+    text += `✨ _${cls.bonusDesc}_\n\n`;
   }
 
-  text += `💡 Setiap naik level: HP +10, ATK +2, DEF +1`;
+  text += `💡 Setiap naik level: HP +10, ATK +2, DEF +1\n`;
+  text += `🏪 Ganti kelas di /toko (100.000 Emas)`;
 
   await bot.sendMessage(chatId, text, { parse_mode: "Markdown" });
 }

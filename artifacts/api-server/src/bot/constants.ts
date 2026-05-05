@@ -6,6 +6,7 @@ export const CLASSES = {
     attack: 15,
     defense: 10,
     description: "Tangguh dan kuat. Unggul dalam pertempuran jarak dekat.",
+    bonusDesc: "Passive: DEF +30% di duel, loot dari kamu -30%",
   },
   mage: {
     name: "🔮 Mage",
@@ -14,6 +15,7 @@ export const CLASSES = {
     attack: 25,
     defense: 3,
     description: "Serangan sihir dahsyat namun rapuh. Tinggi risiko, tinggi reward.",
+    bonusDesc: "Passive: 25% critical kerja (+50% bonus)",
   },
   rogue: {
     name: "🗡️ Rogue",
@@ -22,6 +24,7 @@ export const CLASSES = {
     attack: 18,
     defense: 6,
     description: "Lincah dan licin. Ahli dalam perampokan dan penghindaran.",
+    bonusDesc: "Passive: +15% sukses rampok, +10% heist, loot +20%",
   },
   cleric: {
     name: "✨ Cleric",
@@ -30,6 +33,25 @@ export const CLASSES = {
     attack: 12,
     defense: 8,
     description: "Penyembuh dan pelindung. Bertahan lama dalam pertempuran.",
+    bonusDesc: "Passive: HP recover 30% sebelum duel, DEF +15%",
+  },
+  paladin: {
+    name: "🛡️ Paladin",
+    emoji: "🛡️",
+    hp: 170,
+    attack: 13,
+    defense: 14,
+    description: "Ksatria suci dengan HP tertinggi. Regen HP saat kerja, kebal 1 serangan.",
+    bonusDesc: "Passive: +5 HP regen per kerja, skill: kebal serangan berikutnya",
+  },
+  alchemist: {
+    name: "🧪 Alchemist",
+    emoji: "🧪",
+    hp: 100,
+    attack: 20,
+    defense: 5,
+    description: "Master alkimia dengan bonus acak. Skill gandakan reward berikutnya.",
+    bonusDesc: "Passive: 20% chance 1.5x bonus di kerja/heist, skill: 2x reward",
   },
 };
 
@@ -40,7 +62,6 @@ export const WORK_JOBS = [
   { name: "Penjaga", emoji: "🛡️", minPay: 180, maxPay: 350, expGain: 15 },
   { name: "Meracik Ramuan", emoji: "⚗️", minPay: 120, maxPay: 450, expGain: 18 },
   { name: "Mengajar Sihir", emoji: "📚", minPay: 250, maxPay: 600, expGain: 25 },
-
   { name: "Memancing", emoji: "🎣", minPay: 80, maxPay: 250, expGain: 8 },
   { name: "Pandai Besi", emoji: "🔨", minPay: 150, maxPay: 420, expGain: 14 },
   { name: "Penjelajah", emoji: "🧭", minPay: 180, maxPay: 480, expGain: 19 },
@@ -63,6 +84,8 @@ export const HEIST_SUCCESS_CHANCE = 0.3;
 
 export const EXP_PER_LEVEL = 100;
 
+export const GOLD_TO_RUPIAH_RATE = 100; // 1 emas = Rp 100
+
 export function calcLevel(exp: number): number {
   return Math.floor(exp / EXP_PER_LEVEL) + 1;
 }
@@ -73,8 +96,10 @@ export function expForNextLevel(exp: number): number {
 }
 
 export function formatCooldown(ms: number): string {
-  const mins = Math.floor(ms / 60000);
-  const secs = Math.floor((ms % 60000) / 1000);
+  const hours = Math.floor(ms / 3_600_000);
+  const mins = Math.floor((ms % 3_600_000) / 60_000);
+  const secs = Math.floor((ms % 60_000) / 1000);
+  if (hours > 0) return `${hours}j ${mins}m`;
   if (mins > 0) return `${mins} menit ${secs} detik`;
   return `${secs} detik`;
 }
