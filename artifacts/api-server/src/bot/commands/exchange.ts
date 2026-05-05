@@ -9,14 +9,21 @@ function getOwnerId(): number | null {
   return isNaN(num) ? null : num;
 }
 
-export async function handleExchange(bot: TelegramBot, msg: TelegramBot.Message, args: string[]) {
+export async function handleExchange(
+  bot: TelegramBot,
+  msg: TelegramBot.Message,
+  args: string[],
+) {
   const chatId = msg.chat.id;
   const telegramId = msg.from?.id;
   if (!telegramId) return;
 
   const player = await getPlayer(telegramId);
   if (!player) {
-    await bot.sendMessage(chatId, `❌ Kamu belum punya karakter!\n\nGunakan /daftar untuk membuat karakter.`);
+    await bot.sendMessage(
+      chatId,
+      `❌ Kamu belum punya karakter!\n\nGunakan /daftar untuk membuat karakter.`,
+    );
     return;
   }
 
@@ -27,7 +34,7 @@ export async function handleExchange(bot: TelegramBot, msg: TelegramBot.Message,
       [
         `💱 *KONVERSI EMAS → RUPIAH*`,
         ``,
-        `Rate saat ini: *1 Emas = Rp${GOLD_TO_RUPIAH_RATE.toLocaleString("id-ID")}*`,
+        `Rate saat ini: *1.000.000 Emas = Rp${(1000000 * GOLD_TO_RUPIAH_RATE).toLocaleString("id-ID")}*`,
         ``,
         `Cara pakai: \`/tukarkan [jumlah]\``,
         `Contoh: \`/tukarkan 1000\``,
@@ -35,14 +42,18 @@ export async function handleExchange(bot: TelegramBot, msg: TelegramBot.Message,
         `💰 Cash kamu: *${player.cash.toLocaleString()} Emas*`,
         `💎 Max konversi: *Rp${(player.cash * GOLD_TO_RUPIAH_RATE).toLocaleString("id-ID")}*`,
       ].join("\n"),
-      { parse_mode: "Markdown" }
+      { parse_mode: "Markdown" },
     );
     return;
   }
 
   const amount = parseInt(amountStr.replace(/[.,]/g, ""));
   if (isNaN(amount) || amount <= 0) {
-    await bot.sendMessage(chatId, `❌ Jumlah tidak valid!\n\nContoh: \`/tukarkan 1000\``, { parse_mode: "Markdown" });
+    await bot.sendMessage(
+      chatId,
+      `❌ Jumlah tidak valid!\n\nContoh: \`/tukarkan 1000\``,
+      { parse_mode: "Markdown" },
+    );
     return;
   }
 
@@ -50,7 +61,7 @@ export async function handleExchange(bot: TelegramBot, msg: TelegramBot.Message,
     await bot.sendMessage(
       chatId,
       `❌ *Cash tidak cukup!*\n\n💰 Cash kamu: *${player.cash.toLocaleString()} Emas*\n📉 Kurang: *${(amount - player.cash).toLocaleString()} Emas*`,
-      { parse_mode: "Markdown" }
+      { parse_mode: "Markdown" },
     );
     return;
   }
@@ -80,9 +91,17 @@ export async function handleExchange(bot: TelegramBot, msg: TelegramBot.Message,
     inline_keyboard: [
       ownerId
         ? [{ text: "💬 Hubungi Owner", url: `tg://user?id=${ownerId}` }]
-        : [{ text: `💬 Hubungi @${ownerUsername}`, url: `https://t.me/${ownerUsername}` }],
+        : [
+            {
+              text: `💬 Hubungi @${ownerUsername}`,
+              url: `https://t.me/${ownerUsername}`,
+            },
+          ],
     ],
   };
 
-  await bot.sendMessage(chatId, text, { parse_mode: "Markdown", reply_markup: keyboard });
+  await bot.sendMessage(chatId, text, {
+    parse_mode: "Markdown",
+    reply_markup: keyboard,
+  });
 }
